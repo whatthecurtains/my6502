@@ -208,6 +208,7 @@ static bool verify_instr_action(const char* action, all_regs_t initial_regs, all
                   sscanf(tok, "SP = %255s", src)==1) {
             // stack pointer destinations
         }
+        // memory destinations
         else if ( sscanf(tok, "M(SP) <- %255s", src)==1 ) {
             // M(SP) destination
         }
@@ -217,31 +218,8 @@ static bool verify_instr_action(const char* action, all_regs_t initial_regs, all
         else if ( sscanf(tok, "M(SP-2) <- %255s", src)==1 ) {
             // M(SP-2) destination
         }
-        else if ( sscanf(tok, "SR.I <- %255s", src)==1 ||
-                  sscanf(tok, "SR.I <= %255s", src)==1 ) {
-            // SR.I destination
-        }
-        else if ( sscanf(tok, "PC <- %255s", src)==1 ) {
-            // PC destination
-        }
-        else if ( sscanf(tok, "SR.Z <- %255s", src)==1 ) {
-            // SR.Z destination
-        }
-        else if ( sscanf(tok, "orig = %255s", src)==1 ) {
-            // orig destination
-        }
-        else if ( sscanf(tok, "SR.C <- %255s", src)==1 ||
-                  sscanf(tok, "SR.C <= %255s", src)==1 ) {
-            // SR.C destination
-        }
-        else if ( sscanf(tok, "res = %255s", src)==1 ) {
-            // res destination
-        }
         else if ( sscanf(tok, "M(M(M(PC+1))) <- %255s", src)==1 ) {
             // M(M(M(PC+1))) destination
-        }
-        else if ( sscanf(tok, "SR.N <- %255s", src)==1 ) {
-            // SR.N destination
         }
         else if ( sscanf(tok, "M(M(M(PC+2)<<8|M(PC+1))) <- %255s", src)==1 ) {
             // M(M(M(PC+2)<<8|M(PC+1))) destination
@@ -251,16 +229,6 @@ static bool verify_instr_action(const char* action, all_regs_t initial_regs, all
         }
         else if ( sscanf(tok, "M(M((M(PC+2)<<8|M(PC+1))+X)) <- %255s", src)==1 ) {
             // M(M((M(PC+2)<<8|M(PC+1))+X)) destination
-        }
-        else if ( sscanf(tok, "SR.V <- %255s", src)==1 ||
-                  sscanf(tok, "SR.V <= %255s", src)==1 ) {
-            // SR.V destination
-        }
-        else if ( sscanf(tok, "oldC = %255s", src)==1 ) {
-            // oldC destination
-        }
-        else if ( sscanf(tok, "SR <- %255s", src)==1 ) {
-            // SR destination
         }
         else if ( sscanf(tok, "M(M(PC+1)) <- %255s", src)==1 ) {
             // M(M(PC+1)) destination
@@ -283,12 +251,47 @@ static bool verify_instr_action(const char* action, all_regs_t initial_regs, all
         else if ( sscanf(tok, "M((M(PC+2)<<8|M(PC+1))+X) <- %255s", src)==1 ) {
             // M((M(PC+2)<<8|M(PC+1))+X) destination
         }
-        else if ( sscanf(tok, "val = %255s", src)==1 ) {
-            // val destination
+        // status register destinations
+        else if ( sscanf(tok, "SR.I <- %255s", src)==1 ||
+                  sscanf(tok, "SR.I <= %255s", src)==1 ) {
+            // SR.I destination
+        }
+        else if ( sscanf(tok, "SR.N <- %255s", src)==1 ) {
+            // SR.N destination
+        }
+        else if ( sscanf(tok, "SR.Z <- %255s", src)==1 ) {
+            // SR.Z destination
+        }
+        else if ( sscanf(tok, "SR.C <- %255s", src)==1 ||
+                  sscanf(tok, "SR.C <= %255s", src)==1 ) {
+            // SR.C destination
+        }
+        else if ( sscanf(tok, "SR.V <- %255s", src)==1 ||
+                  sscanf(tok, "SR.V <= %255s", src)==1 ) {
+            // SR.V destination
         }
         else if ( sscanf(tok, "SR.D <- %255s", src)==1 ||
                   sscanf(tok, "SR.D <= %255s", src)==1 ) {
             // SR.D destination
+        }
+        else if ( sscanf(tok, "SR <- %255s", src)==1 ) {
+            // SR destination
+        }
+        else if ( sscanf(tok, "PC <- %255s", src)==1 ) {
+            // PC destination
+        }
+        // temporary destinations
+        else if ( sscanf(tok, "orig = %255s", src)==1 ) {
+            // orig destination
+        }
+        else if ( sscanf(tok, "oldC = %255s", src)==1 ) {
+            // oldC destination
+        }
+        else if ( sscanf(tok, "res = %255s", src)==1 ) {
+            // res destination
+        }
+        else if ( sscanf(tok, "val = %255s", src)==1 ) {
+            // val destination
         }
         else {
             fatal(ILLEGAL_ACTION,"Action did not decode to destination <- source");
@@ -665,7 +668,7 @@ int main(int argc, char *argv[]) {
     build_decode();
 
     /* Load and parse JSON */
-    char *json_text = load_json_file("../opcodes_verify/op2.json");
+    char *json_text = load_json_file("../opcodes_verify/op3.json");
     if (!json_text) {
         fprintf(stderr, "Failed to load JSON file\n");
         return 1;
