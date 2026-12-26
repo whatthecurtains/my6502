@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>instruction_verify Target</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { max-width: 980px; margin: 0 auto; padding: 2rem 1.25rem 4rem; font-family: system-ui, -apple-system, sans-serif; line-height: 1.55; }
+    a { color: #58a6ff; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    :not(pre) > code { background: color-mix(in srgb, currentColor 10%, transparent); border-radius: 4px; padding: 0.12em 0.3em; }
+    pre { overflow-x: auto; border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 6px; padding: 1rem; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    th, td { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+    th { background: color-mix(in srgb, currentColor 8%, transparent); }
+    .toc { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 6px; padding: 0.25rem 1.25rem 0.75rem; margin: 1.5rem 0 2rem; }
+    .toc h2 { margin-bottom: 0.35rem; }
+    .toc ol { columns: 2; }
+    .toc li { break-inside: avoid; }
+    .toc-l3 { margin-left: 1rem; }
+    h1, h2, h3 { line-height: 1.25; }
+    h2 { border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding-bottom: 0.25rem; margin-top: 2rem; }
+  </style>
+</head>
+<body>
+<nav class="toc"><h2>Contents</h2><ol><li class="toc-l1"><a href="#instruction-verify-target">instruction_verify Target</a></li><li class="toc-l2"><a href="#purpose">Purpose</a></li><li class="toc-l2"><a href="#building-and-running">Building and running</a></li><li class="toc-l2"><a href="#build-graph">Build graph</a></li><li class="toc-l2"><a href="#verification-data">Verification data</a></li><li class="toc-l2"><a href="#mock-memory-bus">Mock memory bus</a></li><li class="toc-l2"><a href="#opcode-verify-c">opcode_verify.c</a></li><li class="toc-l3"><a href="#includes-and-types">Includes and types</a></li><li class="toc-l3"><a href="#json-loading">JSON loading</a></li><li class="toc-l3"><a href="#status-flag-helpers">Status flag helpers</a></li><li class="toc-l3"><a href="#effective-address-resolver">Effective-address resolver</a></li><li class="toc-l3"><a href="#inst-action-parser">inst_action parser</a></li><li class="toc-l3"><a href="#single-opcode-test-flow">Single-opcode test flow</a></li><li class="toc-l3"><a href="#instruction-execution">Instruction execution</a></li><li class="toc-l3"><a href="#verification-implementation-status">Verification implementation status</a></li><li class="toc-l3"><a href="#opcode-dispatch-table">Opcode dispatch table</a></li><li class="toc-l2"><a href="#main-program">Main program</a></li><li class="toc-l2"><a href="#output-and-exit-status">Output and exit status</a></li><li class="toc-l2"><a href="#running-and-interpreting-the-current-state">Running and interpreting the current state</a></li></ol></nav>
+<h1 id="instruction-verify-target">instruction_verify Target</h1>
+<h2 id="purpose">Purpose</h2>
+<p><code>instruction_verify</code> is an Automake target that builds a 6502 opcode verification executable. It combines the emulator&#x27;s real instruction decode table and instruction implementations with a mock 64 KiB memory bus, then compares instruction behavior against entries in <a href="op3.json"><code>opcodes_verify/op3.json</code></a>.</p>
+<p>The intended result is to detect two kinds of defects:</p>
+<ul><li>An opcode is not present in or has the wrong function in <code>inst_decode</code>.</li><li>An implemented opcode does not produce the register, status, memory, or control-flow effects described in the verification JSON.</li></ul>
+<p>The target is experimental and is not currently buildable. The source-level problems and disabled or incomplete verification paths are described below.</p>
+<h2 id="building-and-running">Building and running</h2>
+<p>The target is declared in <a href="../Makefile.am"><code>Makefile.am</code></a>, not in the generated <a href="../build/Makefile"><code>build/Makefile</code></a>:</p>
+<pre><code class="language-make">bin_PROGRAMS=c2_4p instruction_verify
+
+instruction_verify_CFLAGS=-I${top_srcdir}/include -I${top_srcdir}/instr
+AM_CFLAGS=-Wall --std=c11
+
+instruction_verify_SOURCES= \
+${top_srcdir}/src/opcode_verify.c \
+${top_srcdir}/src/bus_verify.c \
+${top_srcdir}/include/regs.h \
+${top_srcdir}/include/instruction.h \
+${top_srcdir}/src/instruction.c \
+${top_srcdir}/include/address_mode.h \
+...
+${top_srcdir}/instr/TYA.c \
+${top_srcdir}/instr/TYA_def.h
+
+instruction_verify_LDADD=-lcjson</code></pre>
+<p>The source list includes <code>opcode_verify.c</code>, <code>bus_verify.c</code>, the shared register/decode declarations, <a href="../src/instruction.c"><code>src/instruction.c</code></a>, and every instruction implementation and definition header. The same instruction sources are compiled into this target as are compiled into <code>c2_4p</code>, but with target-specific CFLAGS and no debug or hardware-emulation dependencies.</p>
+<p>After configuring the repository, build and run from the build directory:</p>
+<pre><code class="language-bash">cd build
+make instruction_verify
+./instruction_verify
+./instruction_verify 12345</code></pre>
+<p>The optional decimal argument is a random seed. It makes register and operand values reproducible. Without one, <code>time(NULL)</code> supplies the seed.</p>
+<p>The executable expects its working directory to contain <a href="op3.json"><code>../opcodes_verify/op3.json</code></a>. Therefore it is normally run from <code>build/</code>, as in the command above.</p>
+<p>The target links against libcjson through <code>instruction_verify_LDADD = -lcjson</code>. It also requires the repository&#x27;s instruction headers and sources to be available to the compiler.</p>
+<h2 id="build-graph">Build graph</h2>
+<p>The verification target has these main object groups:</p>
+<table>
+<thead><tr><th>Group</th><th>Files</th><th>Role</th></tr></thead>
+<tbody><tr><td>Test driver</td><td><a href="../src/opcode_verify.c"><code>src/opcode_verify.c</code></a></td><td>Parses JSON, builds the emulator decode table, creates state, executes instructions, and reports results</td></tr><tr><td>Mock bus</td><td><a href="../src/bus_verify.c"><code>src/bus_verify.c</code></a></td><td>Implements <code>memrd()</code> and <code>memwr()</code> over a private 64 KiB array</td></tr><tr><td>Decode table</td><td><a href="../src/instruction.c"><code>src/instruction.c</code></a>, <a href="../include/instruction.h"><code>include/instruction.h</code></a></td><td>Initializes opcode dispatch entries from the instruction macros</td></tr><tr><td>CPU definitions</td><td><a href="../include/regs.h"><code>include/regs.h</code></a>, <a href="../include/address_mode.h"><code>include/address_mode.h</code></a></td><td>Defines CPU state, opcode function types, and addressing-mode macros</td></tr><tr><td>Instruction implementations</td><td><a href="../instr/"><code>instr/*.c</code></a> and <a href="../instr/"><code>instr/*_def.h</code></a></td><td>The 6502 implementations under test</td></tr></tbody>
+</table>
+<p>The <a href="../Makefile.am"><code>Makefile.am</code></a> target includes the complete instruction family, so this is a source-level unit verification executable rather than a separate simulator binary.</p>
+<h2 id="verification-data">Verification data</h2>
+<p>The executable loads <a href="op3.json"><code>../opcodes_verify/op3.json</code></a> and iterates the <code>OPCODES</code> array.</p>
+<p><code>op3.json</code> is the corrected instruction-information source. Both <a href="op2.json"><code>op2.json</code></a> and <a href="op3.json"><code>op3.json</code></a> contain 256 opcode entries, including 106 entries marked illegal and 93 entries with structured <code>execution</code> metadata. However, <code>op3.json</code> contains 149 non-empty <code>inst_action</code> entries, while <code>op2.json</code> contains 159.</p>
+<p>The 10 entries whose <code>inst_action</code> differs are <code>0x03</code>, <code>0x07</code>, <code>0x0B</code>, <code>0x0F</code>, <code>0x13</code>, <code>0x17</code>, <code>0x1B</code>, <code>0x1F</code>, <code>0x2B</code>, and <code>0xEB</code>. The first nine are undocumented illegal opcode actions that <code>op3.json</code> has cleared, and <code>0xEB</code> is an SBC immediate action also cleared in <code>op3.json</code>. Consequently, the executable will count these entries as not-yet-implemented when using <code>op3.json</code>, rather than attempting the verification actions present in <code>op2.json</code>.</p>
+<p>Relevant fields include:</p>
+<ul><li><code>opcode</code>: Hexadecimal opcode key, such as <code>&quot;0xA9&quot;</code>.</li><li><code>mnemonic</code>: Instruction name used in output.</li><li><code>addressing mode</code>: Documentation metadata.</li><li><code>bytes</code>: Instruction encoding length, used to place operand bytes at <code>PC+1</code> and <code>PC+2</code>.</li><li><code>cycles</code>: Documentation metadata in the JSON; it is not currently used to compare cycle counts.</li><li><code>illegal</code>: Opcodes marked true are skipped and not counted.</li><li><code>inst_action</code>: Machine-readable assignment/update description from <a href="README.md"><code>opcodes_verify/README.md</code></a>.</li><li><code>execution</code>: Optional structured metadata containing the operation type and status flags for some opcodes.</li></ul>
+<p>For a typical action, semicolon-separated assignments describe all state changes:</p>
+<pre><code class="language-text">A &lt;- A | M(M(PC+1)); SR.Z &lt;- (A==0) ? 1 : 0; SR.N &lt;- ((A&amp;0x80)!=0) ? 1 : 0</code></pre>
+<p>The syntax and effective-address conventions are documented in <a href="README.md"><code>opcodes_verify/README.md</code></a>.</p>
+<h2 id="mock-memory-bus">Mock memory bus</h2>
+<p><a href="../src/bus_verify.c"><code>src/bus_verify.c</code></a> replaces the emulator&#x27;s normal memory interface for the test executable.</p>
+<p>It provides:</p>
+<ul><li>A private <code>uint8_t test_memory[0x10000]</code> array.</li><li><code>bus_verify_init()</code> to clear memory and access records.</li><li><code>bus_verify_reset_tracking()</code> to clear last-read, last-write, and write-history state.</li><li><code>bus_verify_set_memory()</code> and <code>bus_verify_get_memory()</code> for test setup and assertions.</li><li><code>memrd()</code> and <code>memwr()</code> implementations used by instruction code.</li><li>Tracking for the last read and write.</li><li>A 16-entry write history used for instructions that perform multiple writes, such as <code>BRK</code>.</li></ul>
+<p>The write history is exposed through <code>bus_verify_get_write_history()</code> and <code>bus_verify_get_write_history_count()</code>. The implementation does not model bus timing or page-crossing read sequences; it models the 64 KiB address space and records accesses.</p>
+<p><code>memrd()</code> and <code>memwr()</code> are specifically mock implementations. They have no hardware side effects and do not use the simulator&#x27;s real bus or OSI hardware model.</p>
+<h2 id="opcode-verify-c">opcode_verify.c</h2>
+<h3 id="includes-and-types">Includes and types</h3>
+<p><a href="../src/opcode_verify.c"><code>src/opcode_verify.c</code></a> includes cJSON, standard C headers, and the emulator&#x27;s <code>regs.h</code>, <code>instruction.h</code>, and <code>bus.h</code> interfaces.</p>
+<p>It defines two fatal error categories:</p>
+<pre><code class="language-c">typedef enum { NONE, ILLEGAL_ACTION } FATAL_ERRORS;</code></pre>
+<p><code>fatal()</code> prints the numeric category and description and exits with status <code>-1</code>. It is mainly used to reject an unrecognized <code>inst_action</code> destination in the incomplete action parser.</p>
+<p>The global statistics structure tracks:</p>
+<ul><li><code>total</code>: Legal or otherwise testable opcode entries.</li><li><code>passed</code>: Opcodes that pass or are counted as needing implementation.</li><li><code>failed</code>: Missing decode entries, missing functions, or behavior failures.</li><li><code>not_implemented</code>: Entries whose opcode has no <code>inst_action</code>.</li></ul>
+<h3 id="json-loading">JSON loading</h3>
+<p><code>load_json_file()</code> opens a file in binary mode, determines its size with <code>fseek</code>/<code>ftell</code>, allocates a NUL-terminated buffer, and reads the complete file. It returns <code>NULL</code> on an open or allocation failure. The caller is responsible for freeing the buffer after cJSON parsing.</p>
+<p>The main routine uses cJSON to find the top-level <code>OPCODES</code> array.</p>
+<h3 id="status-flag-helpers">Status flag helpers</h3>
+<p><code>flag_name_to_bit()</code> maps JSON flag names to 6502 status-bit positions:</p>
+<table>
+<thead><tr><th>Name</th><th>Position</th></tr></thead>
+<tbody><tr><td>CARRY or C</td><td>0</td></tr><tr><td>ZERO or Z</td><td>1</td></tr><tr><td>INTERRUPT or I</td><td>2</td></tr><tr><td>DECIMAL or D</td><td>3</td></tr><tr><td>BREAK or B</td><td>4</td></tr><tr><td>OVERFLOW or V</td><td>6</td></tr><tr><td>NEGATIVE or N</td><td>7</td></tr></tbody>
+</table>
+<p>Bit 5 is unused by the emulator status representation.</p>
+<p><code>get_sr_bit()</code> reads the corresponding bit field from <code>status_reg_t</code>. <code>check_status_flags()</code> is designed to inspect an <code>execution.flags</code> cJSON array and verify that each named flag is set. It is not the main active path in <code>test_opcode()</code> and currently has no call site in this file.</p>
+<h3 id="effective-address-resolver">Effective-address resolver</h3>
+<p><code>resolve_effective_address()</code> recognizes common <code>inst_action</code> address expressions and converts them to a <code>uint16_t</code> address:</p>
+<ul><li>Absolute: <code>M(M(PC+2)&lt;&lt;8|M(PC+1))</code></li><li>Absolute plus X or Y</li><li>Zero page: <code>M(M(PC+1))</code></li><li>Zero-page plus X or Y with <code>&amp; 0xFF</code></li><li>Indirect Y: <code>M(M(M(PC+1)) + Y)</code></li><li>Direct hex addresses</li></ul>
+<p>Indirect-Y resolution reads the zero-page pointer low/high bytes from the mock bus and adds Y. Absolute, zero-page, and indexed operands use the random low/high bytes supplied to <code>test_opcode()</code>.</p>
+<p>The resolver is primarily a pattern recognizer; it is not a general parser for the <code>inst_action</code> language.</p>
+<h3 id="inst-action-parser">inst_action parser</h3>
+<p><code>verify_instr_action()</code> is an initial destination parser for semicolon-separated actions. It recognizes A, X, Y, SP, memory, status-register, PC, and temporary destinations such as <code>orig</code>, <code>oldC</code>, <code>res</code>, and <code>val</code>.</p>
+<p>This function is incomplete:</p>
+<ul><li>It parses destinations but does not evaluate or compare sources.</li><li>It calls <code>strtok(action, &#x27;;&#x27;)</code>, but the second argument is currently a character literal instead of a string literal, so it is not a valid C call.</li><li>It declares <code>char* start</code> and <code>char dst[256]</code> without using them for verification.</li><li>It never returns a <code>bool</code> value, despite its <code>bool</code> return type.</li><li>The long list of <code>sscanf()</code> branches is intended to validate destination syntax only.</li></ul>
+<p>The similarly named call <code>verify_instruction_action(copy)</code> in <code>test_opcode()</code> has no definition in the repository. This is an incomplete work-in-progress call and prevents the target from linking/building until an action evaluator is defined or the call is replaced.</p>
+<h3 id="single-opcode-test-flow">Single-opcode test flow</h3>
+<p><code>test_opcode()</code> processes one cJSON object:</p>
+<ol><li>Read <code>opcode</code>, <code>mnemonic</code>, and <code>inst_action</code>.</li><li>Parse the opcode from hex.</li><li>Skip and uncount entries marked <code>&quot;illegal&quot;: true</code>.</li><li>Increment the total test count.</li><li>If <code>inst_action</code> is absent, count the entry as passed and <code>not_implemented</code>. This is not a full behavioral pass.</li><li>Verify that <code>inst_decode[opcode_byte].hex</code> matches the opcode.</li><li>Verify that the decode entry has a non-NULL function pointer.</li><li>Create randomized PC, A, X, Y, SP, and status-register values.</li><li>Reset bus tracking.</li><li>Determine the instruction length from the JSON <code>bytes</code> field.</li><li>Generate random low and optional high operand bytes.</li><li>Store the opcode and operand bytes at <code>PC</code>, <code>PC+1</code>, and <code>PC+2</code> in mock memory.</li><li>Scan <code>inst_action</code> for common address patterns and initialize effective-address memory.</li><li>Call the instruction function through <code>inst_decode</code>.</li><li>Verify the action and update pass/fail statistics.</li></ol>
+<p>The initial register copy is retained as <code>initial_regs</code> so verification code can compute expected values and stack/vector addresses.</p>
+<p>For absolute and zero-page-like actions, the test initializes random memory data at the resolved effective address. For indirect-Y actions it initializes a random pointer in the zero page and random target memory. BRK-related actions initialize random interrupt vectors at <code>0xFFFE</code> and <code>0xFFFF</code>.</p>
+<h3 id="instruction-execution">Instruction execution</h3>
+<p>The dispatch function has this signature:</p>
+<pre><code class="language-c">typedef all_regs_t* (*opcode_fn)(
+    all_regs_t*,
+    uint8_t low_byte,
+    uint8_t high_byte,
+    uint64_t* cycles
+);</code></pre>
+<p>The opcode function receives a pointer to the shared register state, random operand bytes, and a cycle-count pointer. The code sets the cycle result to a dummy zero value and currently does not compare JSON cycle counts.</p>
+<p><code>test_opcode()</code> calls the instruction function with:</p>
+<pre><code class="language-c">instruction_func(&amp;reg_state, low_byte, high_byte, &amp;cycles);</code></pre>
+<p>The real addressing-mode macros and instruction implementations perform reads and writes through <code>memrd()</code>/<code>memwr()</code>, allowing mock bus tracking to observe them.</p>
+<h3 id="verification-implementation-status">Verification implementation status</h3>
+<p>The active call to <code>verify_instruction_action(copy)</code> is intended to evaluate the complete JSON action. It is incomplete and currently undefined, so no action semantics are actually evaluated by the active build path.</p>
+<p>A large <code>#if 0</code> block in <code>test_opcode()</code> contains older, hand-coded verification logic for:</p>
+<ul><li>Logic operations with memory operands.</li><li>Register loads.</li><li>Memory stores.</li><li>Z and N flags.</li><li>Carry calculation for arithmetic instructions.</li><li>BRK stack pushes.</li><li>BRK status and interrupt-vector behavior.</li></ul>
+<p>This block is disabled and must not be treated as active verification behavior.</p>
+<p>The disabled logic also contains rough, opcode-specific checks rather than a complete expression interpreter. Examples include checking A loads, stores, Z/N derived from A, BRK&#x27;s three writes, and BRK PC loading. Several cases are explicitly marked with &quot;not implemented fully&quot; or skip strict source verification.</p>
+<p>The target therefore has work remaining in at least these areas:</p>
+<ol><li>Fix the C include typo: <code>#includ &lt;stdbool.h&gt;</code>.</li><li>Add or replace the undefined <code>verify_instruction_action()</code> implementation.</li><li>Complete <code>verify_instr_action()</code> so it returns a real result and evaluates expressions rather than only recognizing destinations.</li><li>Decide whether to re-enable and modernize the <code>#if 0</code> checks or replace them with a general <code>inst_action</code> evaluator.</li><li>Implement a parser for arithmetic, logical, shift/rotate, branch, stack, jump, and status expressions.</li><li>Compare and report memory state, register state, status flags, PC, SP, and bus accesses.</li><li>Use the JSON <code>cycles</code> and <code>execution</code> fields when implementing the final evaluator.</li><li>Correct semicolon handling in action strings and remove or implement the incomplete destination-extraction code.</li></ol>
+<p>Other visible current issues include a character-literal misuse in <code>strtok(action, &#x27;;&#x27;)</code>, the typo in the bool include, and <code>fread</code>&#x27;s returned value being unchecked.</p>
+<h3 id="opcode-dispatch-table">Opcode dispatch table</h3>
+<p><a href="../src/instruction.c"><code>src/instruction.c</code></a> creates <code>inst_tab[]</code> from <code>all_instr.c</code> with the macro expansion:</p>
+<pre><code class="language-c">#define INSTR(inst, mode, cc, hex, bytes) \
+    { inst##_##mode, #inst, #mode, hex, bytes },</code></pre>
+<p><code>build_decode()</code> initializes all 256 entries to <code>hex = 0xFF</code> and <code>bytes = 1</code>, then replaces entries for opcodes listed in <code>all_instr.c</code>. This is important for the verification check:</p>
+<pre><code class="language-c">if (inst_decode[opcode_byte].hex != opcode_byte)</code></pre>
+<p>The comparison distinguishes an unimplemented opcode from one whose decode table entry is valid.</p>
+<p>For a valid entry, <code>inst_decode[opcode_byte].opcf</code> is the function pointer executed by the test.</p>
+<h2 id="main-program">Main program</h2>
+<p><code>main()</code> does the following:</p>
+<ol><li>Prints a title.</li><li>Selects a user seed or a time-based seed.</li><li>Calls <code>bus_verify_init()</code>.</li><li>Calls <code>build_decode()</code>.</li><li>Loads <a href="op3.json"><code>../opcodes_verify/op3.json</code></a>.</li><li>Parses the JSON and requires an <code>OPCODES</code> array.</li><li>Calls <code>test_opcode()</code> for every array entry.</li><li>Prints totals for passed, failed, and not-yet-implemented opcodes.</li><li>Deletes the cJSON tree.</li><li>Returns exit status <code>1</code> if any opcode failed and <code>0</code> otherwise.</li></ol>
+<p>A missing JSON file or malformed top-level JSON structure is fatal to startup and returns <code>1</code>.</p>
+<h2 id="output-and-exit-status">Output and exit status</h2>
+<p>Each opcode can print one of these active result categories:</p>
+<ul><li><code>SKIP (illegal)</code> for an entry marked illegal.</li><li><code>PASS (needs implementation)</code> for an entry with no <code>inst_action</code>.</li><li><code>FAIL (not in inst_decode table)</code> if the opcode lacks a matching decode entry.</li><li><code>FAIL (no instruction function)</code> if the entry exists but has no function pointer.</li><li><code>PASS</code> or <code>FAIL</code> after the eventual action verification.</li></ul>
+<p>At the end, the executable prints:</p>
+<pre><code class="language-text">=== Test Summary ===
+Total opcodes tested: ...
+Passed: ...
+Failed: ...
+Not yet implemented: ...</code></pre>
+<p>The summary is intended as a simple CI-style result. Illegal opcodes are excluded, and entries missing <code>inst_action</code> are counted as passed-but-not-implemented.</p>
+<h2 id="running-and-interpreting-the-current-state">Running and interpreting the current state</h2>
+<p>As of the current source state, <code>make instruction_verify</code> fails during compilation. The build report identifies:</p>
+<ul><li><code>#includ &lt;stdbool.h&gt;</code> in <code>opcode_verify.c</code>, which is an invalid preprocessing directive.</li><li><code>strtok(action, &#x27;;&#x27;)</code>, where <code>&#x27;;&#x27;</code> is a multi-character/character issue rather than the required string delimiter.</li><li>The undefined <code>verify_instruction_action()</code> call.</li></ul>
+<p>These are work-in-progress errors. They are not emulator failures in the 6502 instruction implementations. A meaningful verification run will become possible after the source and action evaluator are completed.</p>
+</body>
+</html>
